@@ -156,3 +156,5 @@ main{display:flex;flex-direction:column;gap:16px;min-width:0}
 .chip2.info{color:#a78bfa;background:rgba(139,92,246,.16);border-color:rgba(139,92,246,.4)}
 tbody tr{transition:background .2s}tbody tr:hover{background:var(--surf)}
 .full{grid-column:1/-1}
+
+.tbl{border-collapse:collapse;font-size:14px}.tbl th{font-weight:600;color:var(--mut);padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap}.tbl td{padding:9px 10px;border-bottom:1px solid var(--bd);vertical-align:middle}.tbl tbody tr:hover{background:var(--surf2)}

@@ -23,3 +23,22 @@ Needs internet (Supabase library and icons load from a CDN). SMTP for the emaile
 
 ## OTP length
 `OTP_LENGTH` in `.env` must equal Supabase > Authentication > Sign In / Providers > Email > Email OTP Length (currently 8). Change both together, then run `npm start`.
+
+## Milestone 2 - Stage 1 (core fixes)
+Run `supabase/migrations/20261205120000_neuroforge_m2_stage1_core_fixes.sql` once in the Supabase SQL editor (safe to re-run). Then `npm start` as usual; `.env` and `src/config.js` are unchanged.
+
+What changed:
+- Completing a sprint now stores its committed scope (points and tasks, completed, carried over), so progress, velocity and burndown stay correct after unfinished tasks return to the backlog.
+- Tasks in a completed sprint are locked (status, story points, sprint) in the database and in the UI; editing one no longer silently moves it to the backlog.
+- The board no longer keeps a stale sprint filter when you open another project.
+- Board: task-count tiles (total, pending, to do, in progress, completed, progress), a My tasks / assignee filter, and a multi-line task description.
+- Analytics: completed sprints, last and average velocity, to do / in progress / completed task counts.
+- Role dashboards: active and completed sprints, to do / in progress / completed tasks, average velocity and active sprint progress, all counted from the database.
+
+Without the migration the app still runs; completed sprints fall back to live task data and the locks apply in the UI only.
+
+## Milestone 2 - Kafka event layer
+See `KAFKA_README.md` (Docker Kafka, relay + consumer in `kafka-service/`, migration `20261205130000_neuroforge_m2_kafka_events.sql`, new **Kafka** tab in each project).
+
+## Milestone 3 - CI/CD
+See `CICD_README.md` (Stage 1: pipeline tables, CI/CD tab, dashboard metrics; migration `20261206100000_neuroforge_m3_cicd_foundation.sql`).

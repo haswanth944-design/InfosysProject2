@@ -1,0 +1,18 @@
+{
+  "name": "neuroforge-kafka-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side Kafka producer (outbox relay) and analytics consumer for NeuroForge Nexus",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "relay": "node src/relay-main.js",
+    "consumer": "node src/consumer-main.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.58.0",
+    "dotenv": "^16.4.5",
+    "kafkajs": "^2.2.4"
+  }
+}
