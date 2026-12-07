@@ -1,0 +1,10 @@
+.git
+node_modules
+dist
+kafka-service
+supabase
+test
+*.md
+docker-compose*.yml
+Dockerfile
+.dockerignore

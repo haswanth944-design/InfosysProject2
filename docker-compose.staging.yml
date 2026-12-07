@@ -1,0 +1,10 @@
+# Local staging environment (the target of the pipeline's Deploy stage).
+# Deploy with:  node scripts/deploy-staging.js --version 1.0.1     (App: http://localhost:8081)
+name: nexus-staging
+services:
+  app:
+    image: ${NEXUS_IMAGE:-neuroforge-nexus:latest}
+    container_name: nexus-staging
+    ports:
+      - "8081:80"
+    restart: unless-stopped

@@ -6,6 +6,13 @@
   "scripts": {
     "config": "node scripts/gen-config.js",
     "start": "node scripts/gen-config.js && npx --yes serve -l 5173 .",
-    "dev": "node scripts/gen-config.js && npx --yes serve -l 5173 ."
+    "dev": "node scripts/gen-config.js && npx --yes serve -l 5173 .",
+    "build": "node scripts/build.js",
+    "test": "node --test",
+    "deploy:staging": "node scripts/deploy-staging.js",
+    "pipeline": "node scripts/run-pipeline.js"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
