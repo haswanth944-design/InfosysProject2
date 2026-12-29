@@ -1,0 +1,47 @@
+groups:
+  - name: neuroforge_alerts
+    rules:
+      - alert: DevOpsServiceDown
+        expr: neuroforge_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NeuroForge devops-service is down"
+          description: "devops-service has been unreachable for more than 1 minute."
+
+      - alert: HighCpuUtilization
+        expr: neuroforge_cpu_percent > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on devops-service"
+          description: "CPU usage is {{ $value }}% (> 80%) for over 2 minutes."
+
+      - alert: HighMemoryUtilization
+        expr: neuroforge_system_memory_used_percent > 85
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High system memory usage"
+          description: "Memory utilization is {{ $value }}% (> 85%)."
+
+      - alert: CiCdSyncErrors
+        expr: increase(neuroforge_cicd_sync_errors_total[5m]) > 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Repeated CI/CD sync errors"
+          description: "More than 3 sync errors occurred in the last 5 minutes."
+
+      - alert: PipelineDeployFailures
+        expr: increase(neuroforge_deployments_total{result="failed"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Deployment failure detected"
+          description: "At least one deployment failed within the last 15 minutes."

@@ -1,5 +1,7 @@
 import {sb} from './supabase.js';
 import {REQUIRE_EMAIL_OTP,OTP_LENGTH} from './config.js';
+import {createMonitoringState,loadMonitoringData,renderMonitoringScreen} from './monitoring.js';
+const MON=createMonitoringState();
 function navFor(k){const a=[['layout-dashboard','Dashboard'],['folder','Projects'],['list-checks','Tasks'],['git-branch','Sprints'],['columns','Kanban'],['bar-chart-3','Analytics']];if(k=='admin'||k=='pm')a.push(['network','Teams']);if(k=='admin')a.push(['users','Users']);a.push(['settings','Settings']);return a}
 const ROLES={
 admin:{db:'admin',n:'Admin',i:'shield-check',c:'#8b5cf6',d:'System management, user administration and permissions.',nav:navFor('admin'),tiles:[['w6','activity','System status','No status reported','Service health will be shown from the live API.']]},
@@ -180,11 +182,11 @@ const opt=(v,l,sel)=>`<option value="${v}" ${sel?'selected':''}>${esc(l)}</optio
 async function guardAny(){const {data:{session}}=await sb.auth.getSession();if(!session){toast('Please sign in first.','er');return null}
  const {data:p}=await sb.from('profiles').select('full_name,email,role,account_status').eq('id',session.user.id).single();
  if(!p||p.account_status!=='active'||!p.role){toast('Your account is not active.','er');return null}p.id=session.user.id;return p}
-function boardShell(){return `<div class="bw" style="--rc:${ROLES[rk()].c}"><div class="bar glass"><a class="ib" href="#dash-${rk()}" aria-label="Back to dashboard">${I('arrow-left')}</a><h2 id="bt">Loading…</h2><div class="tabs"><button class="tab on" data-t="board">Board</button><button class="tab" data-t="sprints">Sprints</button><button class="tab" data-t="analytics">Analytics</button><button class="tab" data-t="kafka">Kafka</button><button class="tab" data-t="cicd">CI/CD</button></div><button class="ib" data-act="theme" aria-label="Toggle theme">${I('sun-moon')}</button></div><div id="bb"></div></div>`}
+function boardShell(){return `<div class="bw" style="--rc:${ROLES[rk()].c}"><div class="bar glass"><a class="ib" href="#dash-${rk()}" aria-label="Back to dashboard">${I('arrow-left')}</a><h2 id="bt">Loading…</h2><div class="tabs"><button class="tab on" data-t="board">Board</button><button class="tab" data-t="sprints">Sprints</button><button class="tab" data-t="analytics">Analytics</button><button class="tab" data-t="kafka">Kafka</button><button class="tab" data-t="cicd">CI/CD</button><button class="tab" data-t="monitoring">Monitoring</button></div><button class="ib" data-act="theme" aria-label="Toggle theme">${I('sun-moon')}</button></div><div id="bb"></div></div>`}
 async function refresh(){const [s,t]=await Promise.all([sb.from('sprints').select('*').eq('project_id',B.p.id).order('start_date'),sb.from('tasks').select('*').eq('project_id',B.p.id).order('created_at')]);B.sprints=s.data||[];B.tasks=t.data||[];draw()}
 async function loadBoard(pid){const [p,tm]=await Promise.all([sb.from('projects').select('*').eq('id',pid).maybeSingle(),sb.rpc('project_team',{pid})]);
  if(!p.data){toast('Project not found or no access.','er');location.hash='dash-'+rk();return}
- Object.assign(B,{p:p.data,team:tm.data||[],tab:B.startTab||'board',q:'',pr:'',as:null,asg:'',sel:'all',ks:'',cv:'overview',cp:''});B.startTab=null;
+ Object.assign(B,{p:p.data,team:tm.data||[],tab:B.startTab||'board',q:'',pr:'',as:null,asg:'',sel:'all',ks:'',cv:'overview',cp:'',bd:''});B.startTab=null;
  $('#bt').innerHTML=esc(B.p.name)+' <span class="kbd">'+esc(B.p.project_key)+'</span>';
  $$('.tab').forEach(b=>b.onclick=()=>{B.tab=b.dataset.t;draw()});
  await refresh();const a=B.sprints.find(x=>x.status=='active');if(a){B.sel=a.id;draw()}}
@@ -193,7 +195,7 @@ function draw(){clearInterval(B.kt);$$('.tab').forEach(b=>b.classList.toggle('on
  bb.ondragover=e=>{const c=e.target.closest('.col');if(c){e.preventDefault();c.classList.add('over')}};
  bb.ondragleave=e=>{const c=e.target.closest('.col');if(c&&!c.contains(e.relatedTarget))c.classList.remove('over')};
  bb.ondrop=e=>{const c=e.target.closest('.col');if(!c)return;e.preventDefault();c.classList.remove('over');move(e.dataTransfer.getData('text/plain'),c.dataset.st)};
- B.tab=='board'?renderBoard():B.tab=='sprints'?renderSprints():B.tab=='kafka'?renderKafka():B.tab=='cicd'?renderCicd():renderAnalytics();ico()}
+ B.tab=='board'?renderBoard():B.tab=='sprints'?renderSprints():B.tab=='kafka'?renderKafka():B.tab=='cicd'?renderCicd():B.tab=='monitoring'?renderMonitoring():renderAnalytics();ico()}
 const vis=()=>B.tasks.filter(t=>(B.sel=='all'||(B.sel=='backlog'?!t.sprint_id:t.sprint_id==B.sel))&&(!B.pr||t.priority==B.pr)&&(!B.asg||(B.asg=='me'?t.assignee_id==cur.me.id:B.asg=='none'?!t.assignee_id:t.assignee_id==B.asg))&&(!B.q||(t.title+' '+t.description).toLowerCase().includes(B.q)));
 const who=id=>{const u=B.team.find(x=>x.user_id==id);return u?(u.full_name||u.email):''};
 function renderBoard(){const bb=$('#bb');
@@ -256,7 +258,7 @@ function renderKafka(){const bb=$('#bb');
   <section class="tile glass" style="min-height:0"><h4>${I('bar-chart-3')}Analytics processed from events<span style="margin-left:auto"><select id="ksp" aria-label="Sprint" style="${FS};width:auto">${B.sprints.map(x=>opt(x.id,x.name+' ('+x.status+')',x.id==B.ks)).join('')}</select></span></h4><div class="stats" id="kag"></div><div id="kbd" style="margin-top:12px"></div></section>
   <section class="tile glass" style="min-height:0"><h4>${I('list')}Event feed (newest first, click a row for the JSON event)</h4><div id="kfd" class="mut">Loading...</div></section></div>`;
  const sp=$('#ksp');if(sp)sp.onchange=e=>{B.ks=e.target.value;kafkaRefresh()};
- ico();kafkaRefresh();B.kt=setInterval(kafkaRefresh,3000)}
+ ico();kafkaRefresh();clearInterval(B.kt);B.kt=setInterval(kafkaRefresh,3000)}
 function kbd(s,snaps){if(!s||!snaps.length)return '<p class="mut">No daily snapshots yet. The consumer writes one after each processed event.</p>';
  const tot=Math.max(...snaps.map(x=>x.total_points),1),key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
  const days=[];for(let d=new Date(s.start_date+'T00:00:00');d<=new Date(s.end_date+'T00:00:00');d.setDate(d.getDate()+1))days.push(new Date(d));
@@ -300,8 +302,31 @@ async function kafkaRefresh(){if(B.tab!='kafka'||!$('#kf')){clearInterval(B.kt);
 /* ===== Milestone 3: CI/CD (pipelines, builds, deployments, releases). Data is written by the server-side devops-service
    (Jenkins / GitHub Actions); this screen only reads it. Pipeline definitions can be managed by admin, PM and DevOps. ===== */
 const STAGES=['build','test','sonar','docker','deploy'],SL={build:'Build',test:'Test',sonar:'Sonar',docker:'Docker',deploy:'Deploy'};
-const C={pipes:[],runs:[],stages:[],deps:[],rels:[],loaded:false};
+const C={pipes:[],runs:[],stages:[],deps:[],rels:[],rbs:[],rtr:[],loaded:false};
+// Pass/fail counts for one user's builds (attributed through the Run button). Only finished builds count toward the rate.
+const svcOnline=()=>!!(C.hb&&Date.now()-new Date(C.hb.last_seen)<30000);
+// What the page looks like, minus anything that changes every few seconds on its own (like the heartbeat time),
+// so the screen is only redrawn when something a person can actually see has changed.
+const cicdSig=()=>JSON.stringify([B.cv,B.cp,B.bd,svcOnline(),C.hb&&C.hb.info,C.pipes,C.runs,C.stages,C.deps,C.rels,C.rbs,C.rtr]);
+const syncHint=(p,err)=>{const e=String(err||'');
+ if(/HTTP 404/.test(e))return p.provider=='github_actions'?`The workflow file "${p.external_ref||'ci.yml'}" was not found in that repository (or the repository is private). Check the repository URL and the workflow file name.`:'Jenkins could not find that job. Check the job name.';
+ if(/HTTP 40[13]|HTTP 429/.test(e))return p.provider=='github_actions'?'GitHub refused the request (rate limit or private repository). Add GITHUB_TOKEN to devops-service/.env.':'Jenkins refused the request. Check JENKINS_USER and JENKINS_TOKEN in devops-service/.env.';
+ return e||'Unknown problem';};
+// What the person should read next to the Run button, from the newest request for that pipeline.
+const runStatus=(p,reqs,online,now=Date.now())=>{
+ const lr=reqs.filter(x=>x.pipeline_id==p.id).sort((a,b)=>new Date(b.requested_at)-new Date(a.requested_at))[0];
+ const pending=!!lr&&(lr.status=='requested'||lr.status=='in_progress'),age=lr?now-new Date(lr.completed_at||lr.requested_at):0;
+ if(pending)return{pending:true,tone:'info',text:lr.status=='requested'?(online?'Run requested - starting...':'Run requested - waiting for devops-service (it is not running)'):'Starting '+(p.provider=='jenkins'?'the Jenkins build':'the GitHub workflow')+'...'};
+ if(lr&&lr.status=='failed'&&age<30*60000)return{pending:false,tone:'bad',text:'Run failed: '+((lr.result&&lr.result.error)||'unknown reason')};
+ if(lr&&lr.status=='done'&&age<10*60000){const r=lr.result||{};return{pending:false,tone:'ok',text:p.provider=='jenkins'?'Jenkins build '+(r.buildNumber?'#'+r.buildNumber+' ':'')+'started - it will appear below in a few seconds':'GitHub workflow started - the run appears below in a few seconds'}}
+ return{pending:false,tone:'',text:online?'':'Run needs devops-service. Start it with: cd devops-service, then npm start'};};
+const myBuildStats=(runs,uid)=>{const m=runs.filter(r=>r.triggered_by==uid),passed=m.filter(r=>r.status=='success').length,failed=m.filter(r=>r.status=='failed').length;
+ return{total:m.length,passed,failed,rate:passed+failed?Math.round(passed/(passed+failed)*1000)/10:null}};
 const CM=()=>MG()||(B.p&&cur.me.role=='devops'&&B.team.some(u=>u.user_id==cur.me.id));
+const inTeam=role=>B.p&&cur.me.role==role&&B.team.some(u=>u.user_id==cur.me.id);
+const canRun=()=>MG()||inTeam('developer');
+const canReview=()=>MG()||inTeam('tester');
+const canDeploy=()=>MG()||inTeam('devops');
 const fdur=x=>x==null?'-':x<60?Math.round(x)+'s':Math.floor(x/60)+'m '+String(Math.round(x%60)).padStart(2,'0')+'s';
 const rdur=r=>r.duration_seconds!=null?r.duration_seconds:(r.started_at&&r.finished_at?Math.round((new Date(r.finished_at)-new Date(r.started_at))/1000):null);
 const scls=x=>({success:'ok',failed:'bad',running:'info',in_progress:'info',queued:'warn',pending:'warn',rolled_back:'warn'}[x]||'');
@@ -309,7 +334,8 @@ const chip=x=>`<span class="chip2 ${scls(x)}">${esc(String(x||'-').replace('_','
 const dkey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function cicdMetrics(runs,deps,now=new Date()){
  const t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),at=r=>new Date(r.started_at||r.created_at);
- const day7=new Date(t0);day7.setDate(day7.getDate()-6),day30=new Date(now);day30.setDate(day30.getDate()-30);
+ const day7=new Date(t0);day7.setDate(day7.getDate()-6);
+ const day30=new Date(now);day30.setDate(day30.getDate()-30);
  const fin=runs.filter(r=>(r.status=='success'||r.status=='failed')&&at(r)>=day30),ok=fin.filter(r=>r.status=='success').length;
  const dd=deps.filter(d=>d.status=='success'&&d.duration_seconds!=null);
  const perDay=[];for(let i=0;i<7;i++){const d=new Date(day7);d.setDate(d.getDate()+i);perDay.push({k:dkey(d),l:d.toLocaleDateString(undefined,{weekday:'short'}),ok:0,bad:0,other:0})}
@@ -321,27 +347,41 @@ async function loadCicd(){
   sb.from('pipelines').select('*').eq('project_id',pid).order('created_at'),
   sb.from('pipeline_runs').select('*').eq('project_id',pid).order('created_at',{ascending:false}).limit(200),
   sb.from('deployments').select('*').eq('project_id',pid).order('created_at',{ascending:false}).limit(100),
-  sb.from('releases').select('*').eq('project_id',pid).order('released_at',{ascending:false}).limit(100)]);
+  sb.from('releases').select('*').eq('project_id',pid).order('released_at',{ascending:false}).limit(100),
+  sb.from('rollback_requests').select('*').eq('project_id',pid).order('requested_at',{ascending:false}).limit(20)]);
  const bad=r.find(x=>x.error);if(bad){C.err=bad.error.message;return false}
- C.err=null;[C.pipes,C.runs,C.deps,C.rels]=r.map(x=>x.data||[]);
+ C.err=null;[C.pipes,C.runs,C.deps,C.rels,C.rbs]=r.map(x=>x.data||[]);
  const ids=C.runs.slice(0,60).map(x=>x.id);
  C.stages=ids.length?((await sb.from('pipeline_stage_runs').select('*').in('run_id',ids)).data||[]):[];
+ const hb=await sb.from('service_heartbeats').select('service,last_seen,info').eq('service','devops-service').maybeSingle();
+ C.hb=hb.error?null:hb.data;
+ const rq=await sb.from('run_trigger_requests').select('id,pipeline_id,status,requested_at,completed_at,result').eq('project_id',B.p.id).order('requested_at',{ascending:false}).limit(40);
+ C.rtr=rq.error?[]:(rq.data||[]);
  C.loaded=true;return true}
 const sdots=rid=>`<span style="display:inline-flex;gap:4px;vertical-align:middle">${STAGES.map(k=>{const x=C.stages.find(y=>y.run_id==rid&&y.stage==k),c=x?x.status:'pending';return `<span title="${SL[k]}: ${c}" style="width:10px;height:10px;border-radius:50%;background:${c=='success'?'#22c55e':c=='failed'?'#ef4444':c=='running'?'#8b5cf6':'#94a3b8'};opacity:${c=='skipped'||c=='pending'?.45:1}"></span>`}).join('')}</span>`;
 const pname=id=>(C.pipes.find(x=>x.id==id)||{}).name||'-';
 const when=t=>t?new Date(t).toLocaleString():'-';
 function safeUrl(u){return /^https?:\/\//i.test(u||'')?u:null}
 function renderCicd(){const bb=$('#bb');
- bb.innerHTML=`<div id="cc" style="display:grid;gap:14px"><div class="fb" id="cnav">${[['overview','Overview'],['pipelines','Pipelines'],['builds','Builds'],['deployments','Deployments'],['releases','Releases']].map(x=>`<button class="${B.cv==x[0]?'pri':'sec'}" data-v="${x[0]}">${x[1]}</button>`).join('')}<span class="mut" style="margin-left:auto" id="cst"></span></div><div id="cbody"><p class="mut">Loading...</p></div></div>`;
+ bb.innerHTML=`<div id="cc" style="display:grid;gap:14px"><div class="fb" id="cnav">${[['overview','Overview'],['pipelines','Pipelines'],['builds','Builds'],['deployments','Deployments'],['releases','Releases']].map(x=>`<button class="${B.cv==x[0]?'pri':'sec'}" data-v="${x[0]}">${x[1]}</button>`).join('')}<span class="mut" style="margin-left:auto;min-width:170px;text-align:right;font-variant-numeric:tabular-nums" id="cst"></span></div><div id="cbody"><p class="mut">Loading...</p></div></div>`;
  $('#cnav').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;B.cv=b.dataset.v;renderCicd()};
- ico();cicdRefresh(true);B.kt=setInterval(()=>cicdRefresh(false),5000)}
+ ico();C.sig='';cicdRefresh(true);
+ clearInterval(B.kt);B.kt=setInterval(()=>cicdRefresh(false),5000)} // one timer only: switching sub-tabs used to stack up extra timers
 async function cicdRefresh(first){if(B.tab!='cicd'||!$('#cc')){clearInterval(B.kt);return}
- const ok=await loadCicd();if(B.tab!='cicd'||!$('#cc'))return;
- const st=$('#cst');if(st)st.textContent=ok?'Updated '+new Date().toLocaleTimeString():'';
- if(!ok){$('#cbody').innerHTML=`<div class="empty">The CI/CD tables are not available yet. Run <b>supabase/migrations/20261206100000_neuroforge_m3_cicd_foundation.sql</b> in the Supabase SQL editor.<br><span class="mut">${esc(C.err)}</span></div>`;return}
- const v=B.cv;if(!first&&document.querySelector('.ov'))return;
- $('#cbody').innerHTML=(C.runs.some(r=>r.source=='sample')||C.deps.some(d=>d.source=='sample')?'<div class="stat" style="margin-bottom:12px"><span class="mut">Sample data is shown (source = sample). Real runs appear when Jenkins / GitHub Actions report in. Remove the samples with supabase/dev/remove_sample_cicd_data.sql.</span></div>':'')+(v=='pipelines'?cPipes():v=='builds'?cBuilds():v=='deployments'?cDeps():v=='releases'?cRels():cOverview());
- wireCicd()}
+ if(C.busy){if(first)C.again=true;return}
+ C.busy=true;
+ try{
+  const ok=await loadCicd();if(B.tab!='cicd'||!$('#cc'))return;
+  const st=$('#cst');if(st)st.textContent=ok?'Updated '+new Date().toLocaleTimeString():'';
+  if(!ok){$('#cbody').innerHTML=`<div class="empty">The CI/CD tables are not available yet. Run <b>supabase/migrations/20261206100000_neuroforge_m3_cicd_foundation.sql</b> in the Supabase SQL editor.<br><span class="mut">${esc(C.err)}</span></div>`;return}
+  const v=B.cv,sig=cicdSig();
+  // Redraw only when something visible changed (not on every poll), never under an open dialog or a dropdown in use.
+  if(!first&&(sig===C.sig||document.querySelector('.ov')||(document.activeElement&&document.activeElement.id=='bdv')))return;
+  C.sig=sig;const y=window.scrollY;
+  $('#cbody').innerHTML=(C.runs.some(r=>r.source=='sample')||C.deps.some(d=>d.source=='sample')?'<div class="stat" style="margin-bottom:12px"><span class="mut">Sample data is shown (source = sample). Real runs appear when Jenkins / GitHub Actions report in. Remove the samples with supabase/dev/remove_sample_cicd_data.sql.</span></div>':'')+(v=='pipelines'?cPipes():v=='builds'?cBuilds():v=='deployments'?cDeps():v=='releases'?cRels():cOverview());
+  wireCicd();window.scrollTo(0,y);
+  if(C.focusCard){const el=document.querySelector(`[data-card="${C.focusCard}"]`);C.focusCard=null;if(el)el.scrollIntoView({block:'nearest',behavior:'smooth'})}
+ }finally{C.busy=false;if(C.again){C.again=false;cicdRefresh(true)}}}
 const tile=(l,x,sub)=>`<div class="stat"><span class="mut">${l}</span><b>${x}</b>${sub?`<span class="mut" style="font-size:11px">${sub}</span>`:''}</div>`;
 const none=t=>`<div class="mut" style="padding:14px 0">${t}</div>`;
 function cOverview(){const m=cicdMetrics(C.runs,C.deps),mx=Math.max(1,...m.perDay.map(p=>p.ok+p.bad+p.other)),W=640,H=190,P=30,bw=(W-2*P)/7;
@@ -350,34 +390,68 @@ function cOverview(){const m=cicdMetrics(C.runs,C.deps),mx=Math.max(1,...m.perDa
  return `<section class="tile glass" style="min-height:0"><h4>${I('gauge')}Pipeline overview</h4><div class="stats">${tile('Builds today',m.buildsToday)}${tile('Builds (last 7 days)',m.builds7d)}${tile('Pipeline success rate',m.successRate==null?'-':m.successRate+'%','finished builds, last 30 days')}${tile('Avg deployment time',m.avgDeploySec==null?'-':fdur(m.avgDeploySec),'successful deployments')}${tile('Build stages',m.stages,'Build, Test, Sonar, Docker, Deploy')}${tile('Pipelines',C.pipes.length)}</div></section>
  <section class="tile glass" style="min-height:0"><h4>${I('bar-chart-3')}Builds per day (last 7 days)</h4><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:220px" role="img" aria-label="Builds per day">${bars}</svg><p class="mut" style="margin:4px 0 0;font-size:12px">Green = successful, red = failed, grey = running / queued / cancelled</p></section>
  <section class="tile glass" style="min-height:0"><h4>${I('list')}Latest builds</h4>${C.runs.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Build</th><th>Pipeline</th><th>Status</th><th>Stages</th><th>Time</th><th>Started</th></tr></thead><tbody>${lat}</tbody></table></div>`:none('No builds yet. Builds appear here when a pipeline runs.')}</section>`}
-function cPipes(){const mg=CM();
- const cards=C.pipes.map(p=>{const rs=C.runs.filter(r=>r.pipeline_id==p.id),l=rs[0],f=rs.filter(r=>r.status=='success'||r.status=='failed'),ok=f.filter(r=>r.status=='success').length;
-  return `<section class="tile glass" style="min-height:0"><h4 style="color:var(--tx);font-size:16px">${esc(p.name)} <span class="kbd">${p.provider=='jenkins'?'Jenkins':'GitHub Actions'}</span><span style="margin-left:auto;display:flex;gap:8px"><button class="sec" data-pa="runs" data-id="${p.id}">Runs</button>${mg?`<button class="sec" data-pa="edit" data-id="${p.id}">Edit</button><button class="sec" data-pa="del" data-id="${p.id}">Delete</button>`:''}</span></h4>
+function cPipes(){const mg=CM(),on=svcOnline(),info=(C.hb&&C.hb.info&&C.hb.info.pipelines)||{};
+ const cards=C.pipes.map(p=>{const rs=C.runs.filter(r=>r.pipeline_id==p.id),l=rs[0],f=rs.filter(r=>r.status=='success'||r.status=='failed'),ok=f.filter(r=>r.status=='success').length,ss=info[p.id],open=B.cp==p.id,rs0=runStatus(p,C.rtr,on);
+  const sync=!on?'':!ss?'<p class="mut" style="margin:6px 0 0;font-size:12px">Waiting for the first sync...</p>':ss.ok?`<p class="mut" style="margin:6px 0 0;font-size:12px">Connected${ss.note?' · '+esc(ss.note):''}${ss.lastSyncedAt?' · last new run synced '+when(ss.lastSyncedAt):' · no runs found yet'}</p>`:`<p style="margin:6px 0 0;font-size:13px;color:#ff7a8a"><b>Sync problem:</b> ${esc(syncHint(p,ss.error))}</p>`;
+  return `<section class="tile glass" data-card="${p.id}" style="min-height:0"><h4 style="color:var(--tx);font-size:16px">${esc(p.name)} <span class="kbd">${p.provider=='jenkins'?'Jenkins':'GitHub Actions'}</span><span style="margin-left:auto;display:flex;gap:8px">${canRun()?`<button class="pri" data-pa="run" data-id="${p.id}" ${rs0.pending||!on?'disabled':''}>${rs0.pending?'Running...':'Run'}</button>`:''}<button class="${open?'pri':'sec'}" data-pa="runs" data-id="${p.id}">${open?'Hide runs':'Runs'}</button>${mg?`<button class="sec" data-pa="edit" data-id="${p.id}">Edit</button><button class="sec" data-pa="del" data-id="${p.id}">Delete</button>`:''}</span></h4>
   <p class="mut" style="margin:0">${p.repo_url&&safeUrl(p.repo_url)?`<a href="${esc(p.repo_url)}" target="_blank" rel="noopener noreferrer">${esc(p.repo_url)}</a>`:'No repository set'} · branch ${esc(p.branch)}${p.external_ref?' · '+esc(p.external_ref):''}</p>
-  ${p.description?`<p class="mut" style="margin:4px 0 0">${esc(p.description)}</p>`:''}
-  <div class="stats" style="margin-top:10px">${tile('Last build',l?chip(l.status):'-',l?'#'+l.run_number+' · '+when(l.started_at||l.created_at):'no runs yet')}${tile('Success rate',f.length?Math.round(ok/f.length*1000)/10+'%':'-',f.length+' finished builds')}${tile('Total builds',rs.length)}</div></section>`}).join('');
- const sel=C.pipes.find(x=>x.id==B.cp),rr=sel?C.runs.filter(r=>r.pipeline_id==sel.id):[];
- return `<div class="fb">${mg?'<button class="pri" id="np">New pipeline</button>':''}<span class="mut">Pipelines run Build, Test, Sonar, Docker and Deploy. Runs are reported by Jenkins / GitHub Actions.</span></div>${cards||`<div class="empty">No pipelines yet.${mg?' Click <b>New pipeline</b> to define one.':''}</div>`}
- ${sel?`<section class="tile glass" style="min-height:0"><h4>${I('history')}Run history: ${esc(sel.name)}</h4>${rr.length?runTable(rr):none('No runs yet for this pipeline.')}</section>`:''}`}
+  ${p.description?`<p class="mut" style="margin:4px 0 0">${esc(p.description)}</p>`:''}${canRun()&&rs0.text?`<p style="margin:8px 0 0;font-size:13px;color:${rs0.tone=='bad'?'#ff7a8a':rs0.tone=='ok'?'#2ecc71':rs0.tone=='info'?'#8b5cf6':'inherit'}"><b>${esc(rs0.text)}</b></p>`:''}${sync}
+  <div class="stats" style="margin-top:10px">${tile('Last build',l?chip(l.status):'-',l?'#'+l.run_number+' · '+when(l.started_at||l.created_at):'no runs yet')}${tile('Success rate',f.length?Math.round(ok/f.length*1000)/10+'%':'-',f.length+' finished builds')}${tile('Total builds',rs.length)}</div>
+  ${open?`<div style="margin-top:12px;border-top:1px solid var(--bd);padding-top:10px"><b>${I('history')} Run history</b>${rs.length?runTable(rs):none('No runs yet for this pipeline.')}</div>`:''}</section>`}).join('');
+ const banner=on?`<div class="stat" style="margin-bottom:2px"><span class="mut">devops-service</span><b style="font-size:15px;color:#2ecc71">online</b><span class="mut" style="font-size:12px">It reads Jenkins and GitHub Actions and records their runs here.</span></div>`
+  :`<div class="stat" style="margin-bottom:2px;border-color:#f59e0b"><span class="mut">devops-service</span><b style="font-size:15px;color:#f59e0b">not running</b><span class="mut" style="font-size:12px">Builds from Jenkins and GitHub Actions only appear here while it runs. Start it with <code>cd devops-service</code> then <code>npm start</code>.</span></div>`;
+ return `${banner}<div class="fb">${mg?'<button class="pri" id="np">New pipeline</button>':''}<span class="mut">${mg?'Pipelines run Build, Test, Sonar and Docker.':'Only admin, project managers, and DevOps members of this project can create pipelines.'} Once CI passes, a Tester review clears a build for DevOps to deploy.</span></div>${cards||`<div class="empty">No pipelines yet.${mg?' Click <b>New pipeline</b> to define one.':''}</div>`}`}
+
 function runTable(rs){return `<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Build</th><th>Status</th><th>Stages</th><th>Commit</th><th>Author</th><th>Trigger</th><th>Started</th><th>Time</th></tr></thead><tbody>${rs.map(r=>`<tr data-run="${r.id}" style="cursor:pointer"><td>#${r.run_number}</td><td>${chip(r.status)}</td><td>${sdots(r.id)}</td><td>${esc((r.commit_sha||'').slice(0,7))} <span class="mut">${esc((r.commit_message||'').slice(0,40))}</span></td><td>${esc(r.author||'-')}</td><td>${esc(r.trigger_type)}</td><td class="mut">${when(r.started_at||r.created_at)}</td><td>${fdur(rdur(r))}</td></tr>`).join('')}</tbody></table></div>`}
-function cBuilds(){const f=C.runs.filter(r=>r.status=='success'||r.status=='failed'),ok=f.filter(r=>r.status=='success').length,ds=C.runs.map(rdur).filter(x=>x!=null),avg=ds.length?ds.reduce((a,b)=>a+b,0)/ds.length:null;
- return `<section class="tile glass" style="min-height:0"><h4>${I('hammer')}Build tracking</h4><div class="stats">${tile('Total builds',C.runs.length)}${tile('Successful',ok)}${tile('Failed',f.length-ok)}${tile('Running / queued',C.runs.filter(r=>r.status=='running'||r.status=='queued').length)}${tile('Avg build time',fdur(avg))}</div><div style="margin-top:12px">${C.runs.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Build</th><th>Pipeline</th><th>Status</th><th>Stages</th><th>Branch</th><th>Source</th><th>Started</th><th>Time</th></tr></thead><tbody>${C.runs.map(r=>`<tr data-run="${r.id}" style="cursor:pointer"><td>#${r.run_number}</td><td>${esc(pname(r.pipeline_id))}</td><td>${chip(r.status)}</td><td>${sdots(r.id)}</td><td>${esc(r.branch||'-')}</td><td class="mut">${esc(r.source||'-')}</td><td class="mut">${when(r.started_at||r.created_at)}</td><td>${fdur(rdur(r))}</td></tr>`).join('')}</tbody></table></div>`:none('No builds yet.')}</div></section>`}
+function cBuilds(){const sel=B.bd||'',runs=!sel?C.runs:sel=='none'?C.runs.filter(r=>!r.triggered_by):C.runs.filter(r=>r.triggered_by==sel);
+ const f=runs.filter(r=>r.status=='success'||r.status=='failed'),ok=f.filter(r=>r.status=='success').length,ds=runs.map(rdur).filter(x=>x!=null),avg=ds.length?ds.reduce((a,b)=>a+b,0)/ds.length:null;
+ const filter=`<div class="fb" style="margin-bottom:10px"><label for="bdv" class="mut">Triggered by</label><select id="bdv" style="${FS};width:auto">${opt('','All developers',!sel)}${B.team.map(u=>opt(u.user_id,u.full_name||u.email,sel==u.user_id)).join('')}${opt('none','Not started from the app',sel=='none')}</select></div>`;
+ return `<section class="tile glass" style="min-height:0"><h4>${I('hammer')}Build tracking</h4>${filter}<div class="stats">${tile('Total builds',runs.length)}${tile('Successful',ok)}${tile('Failed',f.length-ok)}${tile('Running / queued',runs.filter(r=>r.status=='running'||r.status=='queued').length)}${tile('Avg build time',fdur(avg))}</div><div style="margin-top:12px">${runs.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Build</th><th>Pipeline</th><th>Status</th><th>Stages</th><th>Branch</th><th>Source</th><th>Started</th><th>Time</th></tr></thead><tbody>${runs.map(r=>`<tr data-run="${r.id}" style="cursor:pointer"><td>#${r.run_number}</td><td>${esc(pname(r.pipeline_id))}</td><td>${chip(r.status)}</td><td>${sdots(r.id)}</td><td>${esc(r.branch||'-')}</td><td class="mut">${esc(r.source||'-')}</td><td class="mut">${when(r.started_at||r.created_at)}</td><td>${fdur(rdur(r))}</td></tr>`).join('')}</tbody></table></div>`:none('No builds yet.')}</div></section>`}
 function cDeps(){const ok=C.deps.filter(d=>d.status=='success').length,bad=C.deps.filter(d=>d.status=='failed').length,ds=C.deps.filter(d=>d.status=='success'&&d.duration_seconds!=null).map(d=>d.duration_seconds),avg=ds.length?ds.reduce((a,b)=>a+b,0)/ds.length:null;
  return `<section class="tile glass" style="min-height:0"><h4>${I('rocket')}Deployment tracking</h4><div class="stats">${tile('Total deployments',C.deps.length)}${tile('Successful',ok)}${tile('Failed',bad)}${tile('Avg deployment time',fdur(avg))}</div><div style="margin-top:12px">${C.deps.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Version</th><th>Environment</th><th>Status</th><th>Build</th><th>Deployed by</th><th>Started</th><th>Time</th></tr></thead><tbody>${C.deps.map(d=>{const r=C.runs.find(x=>x.id==d.run_id);return `<tr><td><b>${esc(d.version)}</b></td><td>${esc(d.environment)}</td><td>${chip(d.status)}</td><td>${r?'#'+r.run_number:'-'}</td><td>${esc(d.deployed_by||'-')}</td><td class="mut">${when(d.started_at||d.created_at)}</td><td>${fdur(d.duration_seconds)}</td></tr>`}).join('')}</tbody></table></div>`:none('No deployments yet.')}</div></section>`}
-function cRels(){return `<section class="tile glass" style="min-height:0"><h4>${I('tag')}Release history</h4>${C.rels.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Version</th><th>Deployment date</th><th>Status</th><th>Notes</th></tr></thead><tbody>${C.rels.map(r=>`<tr><td><b>${esc(r.version)}</b></td><td class="mut">${when(r.released_at)}</td><td>${chip(r.status)}</td><td>${esc(r.notes||'')}</td></tr>`).join('')}</tbody></table></div>`:none('No releases yet.')}</section>`}
-function wireCicd(){const b=$('#cbody');if(!b)return;
- b.onclick=e=>{const tr=e.target.closest('[data-run]');if(tr&&!e.target.closest('a,button'))return runModal(C.runs.find(x=>x.id==tr.dataset.run));
-  const a=e.target.closest('[data-pa]');if(!a)return;const p=C.pipes.find(x=>x.id==a.dataset.id);
-  if(a.dataset.pa=='runs'){B.cp=p.id;cicdRefresh(true);return}if(a.dataset.pa=='edit')return pipeForm(p);
-  if(a.dataset.pa=='del'){if(a.dataset.sure!='1'){a.dataset.sure='1';a.textContent='Click again to confirm';return}
-   sb.from('pipelines').delete().eq('id',p.id).select().then(({data,error})=>{if(error||!data.length){toast(error?error.message:'Not allowed.','er');return}toast('Pipeline deleted.','ok');cicdRefresh(true)})}};
- const np=$('#np');if(np)np.onclick=()=>pipeForm()}
+function cRels(){const mg=CM(),pending=C.rbs.some(x=>x.status=='requested'||x.status=='in_progress');
+ return `<section class="tile glass" style="min-height:0"><h4>${I('tag')}Release history</h4>${C.rels.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Version</th><th>Deployment date</th><th>Status</th><th>Notes</th>${mg?'<th></th>':''}</tr></thead><tbody>${C.rels.map(r=>`<tr><td><b>${esc(r.version)}</b></td><td class="mut">${when(r.released_at)}</td><td>${chip(r.status)}</td><td>${esc(r.notes||'')}</td>${mg?`<td>${r.status=='success'?`<button class="sec" data-rb="${esc(r.version)}" ${pending?'disabled':''}>Roll back to this</button>`:''}</td>`:''}</tr>`).join('')}</tbody></table></div>`:none('No releases yet.')}</section>
+ <section class="tile glass" style="min-height:0"><h4>${I('undo-2')}Rollback requests</h4>${C.rbs.length?`<div style="overflow-x:auto"><table class="tbl" style="width:100%;text-align:left"><thead><tr><th>Target version</th><th>Environment</th><th>Status</th><th>Reason</th><th>Requested</th></tr></thead><tbody>${C.rbs.map(r=>`<tr><td><b>${esc(r.target_version)}</b></td><td>${esc(r.environment)}</td><td>${chip(r.status)}</td><td>${esc(r.reason)}</td><td class="mut">${when(r.requested_at)}</td></tr>`).join('')}</tbody></table></div>`:none('No rollback requests yet. '+(mg?'Click "Roll back to this" on a successful release above.':'Only admin, the project manager or DevOps can request one.'))}</section>`}
+function wireCicd(){
+ const b=$('#cbody');if(!b)return;
+ const np=$('#np');
+ if(np)np.onclick=()=>pipeForm();
+ b.onclick=function(ev){
+  const tr=ev.target.closest('[data-run]');
+  if(tr&&!ev.target.closest('a,button'))return runModal(C.runs.find(x=>x.id==tr.dataset.run));
+  const a=ev.target.closest('[data-pa]');
+  if(a){
+   const p=C.pipes.find(x=>x.id==a.dataset.id);if(!p)return;
+   if(a.dataset.pa=='runs'){B.cp=B.cp==p.id?'':p.id;C.focusCard=B.cp?p.id:null;cicdRefresh(true);return}
+   if(a.dataset.pa=='edit')return pipeForm(p);
+   if(a.dataset.pa=='run'){
+    a.disabled=true;a.textContent='Requesting...';
+    sb.from('run_trigger_requests').insert({project_id:B.p.id,pipeline_id:p.id}).select().then(({data,error})=>{
+     if(error||!data.length){toast(error?(error.code=='23505'?'A run is already waiting to start for this pipeline.':error.message):'You are not allowed to do that.','er');cicdRefresh(true);return}
+     toast('Run requested.','ok');cicdRefresh(true);[2000,4000,7000,12000].forEach(t=>setTimeout(()=>cicdRefresh(false),t));
+    });
+    return;
+   }
+   if(a.dataset.pa=='del'){
+    if(a.dataset.sure!='1'){a.dataset.sure='1';a.textContent='Click again to confirm';return}
+    sb.from('pipelines').delete().eq('id',p.id).select().then(({data,error})=>{
+     if(error||!data.length){toast(error?error.message:'Not allowed.','er');return}
+     toast('Pipeline deleted.','ok');cicdRefresh(true);
+    });
+   }
+  }
+  const rb=ev.target.closest('[data-rb]');if(rb)return rollbackModal(rb.dataset.rb);
+ };
+ const bd=$('#bdv');if(bd)bd.onchange=ev=>{B.bd=ev.target.value;cicdRefresh(true)};
+}
 function pipeForm(p){const ed=!!p;const m=modal(`<h3>${ed?'Edit pipeline':'New pipeline'}</h3><label for="pn">Name</label><input id="pn" type="text" value="${ed?esc(p.name):''}" placeholder="e.g. Nexus CI">
  <div style="display:flex;gap:10px"><div style="flex:1"><label for="pv">Provider</label><select id="pv" style="${FS}">${opt('github_actions','GitHub Actions',!ed||p.provider=='github_actions')}${opt('jenkins','Jenkins',ed&&p.provider=='jenkins')}</select></div><div style="flex:1"><label for="pb">Branch</label><input id="pb" type="text" value="${ed?esc(p.branch):'main'}"></div></div>
  <label for="pr">Repository URL</label><input id="pr" type="text" value="${ed?esc(p.repo_url||''):''}" placeholder="https://github.com/owner/repo"><label for="pe">Jenkins job name or workflow file</label><input id="pe" type="text" value="${ed?esc(p.external_ref||''):''}" placeholder="e.g. nexus-pipeline or ci.yml"><label for="pd">Description</label><textarea id="pd" rows="2" style="${FS};resize:vertical">${ed?esc(p.description||''):''}</textarea>
  <p id="pm" style="color:#ff7a8a;min-height:18px;margin:8px 0"></p><div style="display:flex;gap:10px"><button class="pri" id="ps">${ed?'Save':'Create'}</button><button class="sec" data-close>Cancel</button></div>`);
  const g=i=>$('#'+i,m.o);g('ps').onclick=async()=>{const v={name:g('pn').value.trim(),provider:g('pv').value,branch:g('pb').value.trim()||'main',repo_url:g('pr').value.trim()||null,external_ref:g('pe').value.trim()||null,description:g('pd').value.trim()||null};
   if(v.name.length<2){g('pm').textContent='Name must be at least 2 characters.';return}if(v.repo_url&&!/^https?:\/\//i.test(v.repo_url)){g('pm').textContent='Repository URL must start with http:// or https://';return}
+  if(v.provider==='github_actions'&&(!v.repo_url||!v.external_ref)){g('pm').textContent='GitHub Actions requires a repository URL and workflow file (for example ci.yml).';return}
+  if(v.provider==='jenkins'&&!v.external_ref){g('pm').textContent='Jenkins requires a job name (for example nexus-ci).';return}
   g('ps').disabled=true;const r=ed?await sb.from('pipelines').update(v).eq('id',p.id).select():await sb.from('pipelines').insert({...v,project_id:B.p.id}).select();g('ps').disabled=false;
   if(r.error||!r.data.length){g('pm').textContent=r.error?(r.error.code=='23505'?'A pipeline with that name already exists in this project.':r.error.message):'You are not allowed to do that.';return}
   m.close();toast(ed?'Pipeline updated.':'Pipeline created.','ok');cicdRefresh(true)}}
@@ -390,8 +464,50 @@ function runModal(r){if(!r)return;const sr=k=>C.stages.find(y=>y.run_id==r.id&&y
  ${t?`<div class="stat" style="margin-bottom:8px"><span class="mut">Test results</span><b>${tot?`${td.passed||0} passed · ${td.failed||0} failed · ${td.skipped||0} skipped`:'No test details reported'}</b></div>`:''}
  ${sn?`<div class="stat" style="margin-bottom:8px"><span class="mut">SonarQube quality gate</span><b>${esc(sd.quality_gate||'-')}</b><span class="mut" style="font-size:12px">${sd.bugs!=null?sd.bugs+' bugs · ':''}${sd.code_smells!=null?sd.code_smells+' code smells · ':''}${sd.coverage!=null?sd.coverage+'% coverage':''}</span></div>`:''}
  ${dk&&dk.details&&dk.details.image?`<div class="stat" style="margin-bottom:8px"><span class="mut">Docker image</span><b style="font-size:16px">${esc(dk.details.image)}</b></div>`:''}
- ${dp&&dp.details&&dp.details.environment?`<div class="stat" style="margin-bottom:8px"><span class="mut">Deployed to</span><b style="font-size:16px">${esc(dp.details.environment)}</b></div>`:''}
- ${C.stages.some(y=>y.run_id==r.id)?'':'<p class="mut">No stage details were reported for this build.</p>'}<button class="pri" data-close>Close</button>`)}
+${dp&&dp.details&&dp.details.environment?`<div class="stat" style="margin-bottom:8px"><span class="mut">Deployed to</span><b style="font-size:16px">${esc(dp.details.environment)}</b></div>`:''}
+ ${releaseGate(r,dp)}
+ ${C.stages.some(y=>y.run_id==r.id)?'':'<p class="mut">No stage details were reported for this build.</p>'}<button class="pri" data-close>Close</button>`);
+ wireReleaseGate(m,r,dp)}
+function releaseGate(r,dp){
+ if(r.status!='success'||!dp)return '';
+ const rv=dp.details&&dp.details.review;
+ if(dp.status=='success'||dp.status=='failed'){
+  if(rv&&rv.verdict=='not_passed')return `<div class="stat" style="margin-bottom:8px;border-color:#ef4444"><span class="mut">Tester review</span><b style="color:#ff7a8a">Not passed</b><span class="mut" style="font-size:12px">${esc(rv.comment||'')}</span></div>`;
+  return '';
+ }
+ if(!rv){
+  if(canReview())return `<div class="stat" style="margin-bottom:8px"><span class="mut">Tester review</span><b>Awaiting your review</b></div>
+   <label for="rvc">Comment (required if Not Passed)</label><textarea id="rvc" rows="2" style="${FS};resize:vertical" placeholder="e.g. login flow is broken on staging"></textarea>
+   <div style="display:flex;gap:10px;margin:8px 0"><button class="pri" data-gate="passed">Passed</button><button class="sec" data-gate="not_passed">Not Passed</button></div><p id="rvm" style="color:#ff7a8a;min-height:18px;margin:0"></p>`;
+  return `<div class="stat" style="margin-bottom:8px"><span class="mut">Tester review</span><b>Awaiting Tester review</b></div>`;
+ }
+ if(rv.verdict=='not_passed')return `<div class="stat" style="margin-bottom:8px;border-color:#ef4444"><span class="mut">Tester review</span><b style="color:#ff7a8a">Not passed - changes requested</b><span class="mut" style="font-size:12px">${esc(rv.comment||'')}</span></div>`;
+ if(canDeploy())return `<div class="stat" style="margin-bottom:8px;border-color:#22c55e"><span class="mut">Tester review</span><b style="color:#2ecc71">Passed</b><span class="mut" style="font-size:12px">Cleared for DevOps to deploy.</span></div>
+  <div style="margin:8px 0"><button class="pri" data-gate="deploy">Deploy to staging</button></div><p id="rvm" style="color:#ff7a8a;min-height:18px;margin:0"></p>`;
+ return `<div class="stat" style="margin-bottom:8px;border-color:#22c55e"><span class="mut">Tester review</span><b style="color:#2ecc71">Passed</b><span class="mut" style="font-size:12px">Awaiting a DevOps engineer to deploy.</span></div>`;
+}
+function wireReleaseGate(m,r,dp){const box=m.o;if(!box)return;const btn=sel=>box.querySelector(sel);
+ const gate=box.querySelector('[data-gate]');if(!gate)return;
+ box.querySelectorAll('[data-gate]').forEach(b=>b.onclick=async()=>{
+  const act=b.dataset.gate,msg=id=>box.querySelector('#'+id);
+  if(act=='deploy'){b.disabled=true;const d=await sb.from('deploy_requests').insert({project_id:B.p.id,run_id:r.id}).select();b.disabled=false;
+   if(d.error||!d.data.length){const e=msg('rvm');if(e)e.textContent=d.error?(d.error.code=='23505'?'A deploy is already in progress for this build.':d.error.message):'You are not allowed to do that.';return}
+   toast('Deploy requested. DevOps service will carry it out shortly.','ok');m.close();cicdRefresh(true);return}
+  const verdict=act,comment=(box.querySelector('#rvc')||{}).value?.trim()||null;
+  if(verdict=='not_passed'&&(!comment||comment.length<3)){const e=msg('rvm');if(e)e.textContent='Please explain what needs to change (at least 3 characters).';return}
+  box.querySelectorAll('[data-gate]').forEach(x=>x.disabled=true);
+  const rr=await sb.from('run_reviews').insert({run_id:r.id,project_id:B.p.id,verdict,comment}).select();
+  box.querySelectorAll('[data-gate]').forEach(x=>x.disabled=false);
+  if(rr.error||!rr.data.length){const e=msg('rvm');if(e)e.textContent=rr.error?(rr.error.code=='23505'?'This build has already been reviewed.':rr.error.message):'You are not allowed to do that.';return}
+  toast(verdict=='passed'?'Marked Passed.':'Marked Not Passed.',verdict=='passed'?'ok':'er');m.close();cicdRefresh(true)})}
+
+function rollbackModal(version){const m=modal(`<h3>Roll back to ${esc(version)}</h3><p class="mut">This restarts the staging environment on this version. A server-side service carries it out; it does not run in the browser.</p>
+ <label for="rr">Reason</label><textarea id="rr" rows="2" style="${FS};resize:vertical" placeholder="e.g. v1.0.9 broke login"></textarea>
+ <p id="rm" style="color:#ff7a8a;min-height:18px;margin:8px 0"></p><div style="display:flex;gap:10px"><button class="pri" id="rs">Request rollback</button><button class="sec" data-close>Cancel</button></div>`);
+ const g=i=>$('#'+i,m.o);g('rs').onclick=async()=>{const reason=g('rr').value.trim();if(reason.length<3){g('rm').textContent='Please explain why (at least 3 characters).';return}
+  g('rs').disabled=true;const r=await sb.from('rollback_requests').insert({project_id:B.p.id,target_version:version,environment:'staging',reason}).select();g('rs').disabled=false;
+  if(r.error||!r.data.length){g('rm').textContent=r.error?(r.error.code=='23505'?'A rollback is already in progress for this environment.':r.error.message):'You are not allowed to do that.';return}
+  m.close();toast('Rollback requested. The devops-service will carry it out shortly.','ok');cicdRefresh(true)}}
 
 function navTo(n,t){$$('.ni').forEach(x=>x.classList.toggle('on',x==t));const sd=$('#sd');sd&&sd.classList.remove('open');
  if(n=='Dashboard')return scrollTo({top:0,behavior:'smooth'});
@@ -407,12 +523,15 @@ function navTo(n,t){$$('.ni').forEach(x=>x.classList.toggle('on',x==t));const sd
 function settings(){const m=modal(`<h3>Settings</h3><p class="mut" style="margin:6px 0 14px">${esc(cur.me.full_name||'')} · ${esc(cur.me.email)} · ${esc(cur.me.role)}</p><div style="display:flex;gap:10px"><button class="sec" id="st1">Toggle theme</button><button class="sec" data-close>Close</button></div>`);$('#st1',m.o).onclick=theme}
 
 const DBR=['admin','project_manager','developer','tester','devops'];
-async function loadStats(){const el=$('#stt');if(!el)return;const c=async(t,f)=>{let q=sb.from(t).select('id',{count:'exact',head:true});if(f)q=f(q);const {count}=await q;return count??0};
+async function loadStats(){const el=$('#stt');if(!el)return;
+ try{await loadStatsRaw(el)}catch(e){el.innerHTML=`<div class="stat" style="grid-column:1/-1"><span class="mut">Could not load the statistics</span><b style="font-size:14px">${esc(e&&e.message?e.message:String(e))}</b></div>`}}
+async function loadStatsRaw(el){const c=async(t,f)=>{let q=sb.from(t).select('id',{count:'exact',head:true});if(f)q=f(q);const {count}=await q;return count??0};
  const [pr,ac,tm,sa,sc,td,ip,dn]=await Promise.all([c('projects'),c('projects',q=>q.eq('status','active')),c('teams'),c('sprints',q=>q.eq('status','active')),c('sprints',q=>q.eq('status','completed')),c('tasks',q=>q.eq('status','todo')),c('tasks',q=>q.eq('status','in_progress')),c('tasks',q=>q.eq('status','done'))]);
  const cs=(await sb.from('sprints').select('*').eq('status','completed')).data||[],vs=cs.filter(x=>x.completed_points!=null),vel=vs.length?Math.round(vs.reduce((a,x)=>a+x.completed_points,0)/vs.length*10)/10:'-';
- const rr=(await sb.from('pipeline_runs').select('status,started_at,created_at').order('created_at',{ascending:false}).limit(500)).data||[],dd2=(await sb.from('deployments').select('status,duration_seconds').limit(500)).data||[],cm=cicdMetrics(rr,dd2);
+ const rr=(await sb.from('pipeline_runs').select('status,started_at,created_at,triggered_by').order('created_at',{ascending:false}).limit(500)).data||[],dd2=(await sb.from('deployments').select('status,duration_seconds').limit(500)).data||[],cm=cicdMetrics(rr,dd2);
  const act=(await sb.from('sprints').select('id').eq('status','active')).data||[];let prog='-';if(act.length){const tk=(await sb.from('tasks').select('status,story_points').in('sprint_id',act.map(x=>x.id))).data||[],tp=tk.reduce((a,t)=>a+t.story_points,0);prog=tp?Math.round(tk.filter(t=>t.status=='done').reduce((a,t)=>a+t.story_points,0)/tp*100)+'%':'-'}let adm='';
- if(cur.me.role=='admin'){const [us,pe]=await Promise.all([c('profiles'),c('profiles',q=>q.eq('account_status','pending'))]);adm=`<div class="stat"><span class="mut">Registered users</span><b>${us}</b></div><div class="stat"><span class="mut">Pending approval</span><b>${pe}</b></div>`}
+ if(cur.me.role=='developer'){const mine=myBuildStats(rr,cur.me.id);adm=`<div class="stat"><span class="mut">My builds</span><b>${mine.total}</b></div><div class="stat"><span class="mut">My passed</span><b>${mine.passed}</b></div><div class="stat"><span class="mut">My failed</span><b>${mine.failed}</b></div><div class="stat"><span class="mut">My success rate</span><b>${mine.rate==null?'-':mine.rate+'%'}</b></div>`}
+ if(cur.me.role=='admin'){const [us,pe]=await Promise.all([c('profiles'),c('profiles',q=>q.eq('account_status','pending'))]);adm+=`<div class="stat"><span class="mut">Registered users</span><b>${us}</b></div><div class="stat"><span class="mut">Pending approval</span><b>${pe}</b></div>`}
  el.innerHTML=`<div class="stat"><span class="mut">Projects</span><b>${pr}</b></div><div class="stat"><span class="mut">Active projects</span><b>${ac}</b></div><div class="stat"><span class="mut">Teams</span><b>${tm}</b></div><div class="stat"><span class="mut">Active sprints</span><b>${sa}</b></div><div class="stat"><span class="mut">Completed sprints</span><b>${sc}</b></div><div class="stat"><span class="mut">To Do tasks</span><b>${td}</b></div><div class="stat"><span class="mut">In Progress tasks</span><b>${ip}</b></div><div class="stat"><span class="mut">Completed tasks</span><b>${dn}</b></div><div class="stat"><span class="mut">Avg velocity (pts)</span><b>${vel}</b></div><div class="stat"><span class="mut">Active sprint progress</span><b>${prog}</b></div><div class="stat"><span class="mut">Builds today</span><b>${cm.buildsToday}</b></div><div class="stat"><span class="mut">Pipeline success rate</span><b>${cm.successRate==null?'-':cm.successRate+'%'}</b></div><div class="stat"><span class="mut">Avg deployment time</span><b>${cm.avgDeploySec==null?'-':fdur(cm.avgDeploySec)}</b></div><div class="stat"><span class="mut">Build stages</span><b>${cm.stages}</b></div>`+adm}
 async function loadRoles(){const el=$('#rpl');if(!el)return;const {data,error}=await sb.from('roles').select('role_name,description,role_permissions(permissions(permission_name))').order('id');
  if(error){el.textContent=error.message;return}el.className='';el.style.cssText='width:100%';
@@ -435,5 +554,38 @@ async function openTeam(t){const mg=cur.me.role=='admin'||t.created_by==cur.me.i
  g('tr').onclick=async e=>{const b=e.target.closest('[data-rm]');if(!b)return;const {error}=await sb.from('team_members').delete().eq('team_id',t.id).eq('user_id',b.dataset.rm);if(error){g('ter').textContent=error.message;return}roster();loadTeams()};
  if(mg){g('tab').onclick=async()=>{g('ter').textContent='';const em=g('tae').value.trim();if(!mailRe.test(em)){g('ter').textContent='Enter a valid email address.';return}const {error}=await sb.rpc('team_add_member',{tid:t.id,member_email:em});if(error){g('ter').textContent=error.message;return}g('tae').value='';roster();loadTeams()};
   let a=false;g('tdl').onclick=async()=>{if(!a){a=true;g('tdl').textContent='Click again to confirm delete';return}const {data,error}=await sb.from('teams').delete().eq('id',t.id).select();if(error||!data.length){g('ter').textContent=error?error.message:'Not allowed.';return}m.close();toast('Team deleted.','ok');loadTeams();loadStats()}}}
+
+function renderMonitoring(){
+ const bb=$('#bb');if(!bb)return;
+ const paint=()=>{
+  bb.innerHTML=renderMonitoringScreen({state:MON,runs:C.runs,deps:C.deps,rels:C.rels,rbs:C.rbs,canManage:CM()});
+  const nav=$('#mnav');if(nav)nav.onclick=e=>{const b=e.target.closest('[data-mt]');if(b){MON.tab=b.dataset.mt;paint()}};
+  const q=$('#mlog-q');if(q)q.oninput=e=>{MON.logQuery=e.target.value;paint()};
+  const lv=$('#mlog-lvl');if(lv)lv.onchange=e=>{MON.logLevel=e.target.value;paint()};
+  const sv=$('#mlog-svc');if(sv)sv.onchange=e=>{MON.logService=e.target.value;paint()};
+  bb.querySelectorAll('[data-ack]').forEach(btn=>btn.onclick=async()=>{
+   btn.disabled=true;
+   const {error}=await sb.from('monitoring_alerts').update({status:'acknowledged',acknowledged_by:cur.me.id}).eq('id',btn.dataset.ack);
+   if(error){toast(error.message,'er');btn.disabled=false;return}
+   toast('Alert acknowledged.','ok');await loadMonitoringData({sb,projectId:B.p&&B.p.id,state:MON});paint();
+  });
+  bb.querySelectorAll('[data-resolve]').forEach(btn=>btn.onclick=async()=>{
+   btn.disabled=true;
+   const {error}=await sb.from('monitoring_alerts').update({status:'resolved',resolved_at:new Date().toISOString()}).eq('id',btn.dataset.resolve);
+   if(error){toast(error.message,'er');btn.disabled=false;return}
+   toast('Alert resolved.','ok');await loadMonitoringData({sb,projectId:B.p&&B.p.id,state:MON});paint();
+  });
+  ico();
+ };
+ paint();
+ loadCicd().catch(()=>{}).then(()=>loadMonitoringData({sb,projectId:B.p&&B.p.id,state:MON})).then(()=>{if(B.tab=='monitoring')paint()});
+ clearInterval(B.kt);
+ B.kt=setInterval(async()=>{
+  if(B.tab!='monitoring'||!$('#mon-root')){clearInterval(B.kt);return}
+  if(document.activeElement&&(document.activeElement.id=='mlog-q'))return;
+  await loadMonitoringData({sb,projectId:B.p&&B.p.id,state:MON});
+  if(B.tab=='monitoring')paint();
+ },10000);
+}
 
 route();

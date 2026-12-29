@@ -1,3 +1,6 @@
-node_modules
+.env
+devops-service/.env
 kafka-service/.env
-dist
+node_modules/
+dist/
+ci/

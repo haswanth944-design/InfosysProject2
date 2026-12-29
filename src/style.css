@@ -158,3 +158,9 @@ tbody tr{transition:background .2s}tbody tr:hover{background:var(--surf)}
 .full{grid-column:1/-1}
 
 .tbl{border-collapse:collapse;font-size:14px}.tbl th{font-weight:600;color:var(--mut);padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap}.tbl td{padding:9px 10px;border-bottom:1px solid var(--bd);vertical-align:middle}.tbl tbody tr:hover{background:var(--surf2)}
+
+/* CI/CD and Kafka pages show live data in large panels: no hover lift there (it made them jump while the pointer moved) */
+#cc .tile:hover,#kf .tile:hover{transform:none;box-shadow:var(--sh)}
+/* Board toolbar: the search box fills the spare space and the dropdowns stay on the same row (a width:100% text input used to push each control onto its own line) */
+.fb input[type=text]{width:auto;flex:1 1 220px;min-width:180px}
+.fb select{width:auto;flex:0 0 auto}

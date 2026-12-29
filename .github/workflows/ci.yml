@@ -1,0 +1,59 @@
+name: NeuroForge Nexus CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build app
+        env:
+          APP_VERSION: 1.0.${{ github.run_number }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          npm run build
+          SHA=$(git rev-parse --short HEAD)
+          echo "::notice title=ci-details::{\"version\":\"$APP_VERSION\",\"sha\":\"$SHA\",\"status\":\"success\"}"
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Run lint check
+        run: |
+          npm run lint
+          echo "::notice title=ci-details::{\"passed\":1,\"failed\":0,\"skipped\":0}"
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: |
+          if [ -f Dockerfile ]; then
+            SHA=$(git rev-parse --short HEAD)
+            IMAGE="neuroforge-nexus:1.0.${{ github.run_number }}"
+            docker build -t "$IMAGE" --build-arg APP_VERSION="1.0.${{ github.run_number }}" --build-arg GIT_SHA="$SHA" .
+            echo "::notice title=ci-details::{\"image\":\"$IMAGE\"}"
+          else
+            echo "Dockerfile not present; Docker image build skipped."
+          fi

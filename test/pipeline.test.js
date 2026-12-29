@@ -73,18 +73,19 @@ test('run numbers and default versions increase; an explicit version is used', a
 
 test('REST store: request shapes and key handling', async () => {
   const calls = [];
+  const serviceKey = 'sb_secret_pipeline_test_key';
   const fetchImpl = async (url, init) => { calls.push({ url, init }); return { ok: true, text: async () => '[{"id":"x","run_number":4}]' }; };
-  const secret = createRestStore({ url: 'https://x.supabase.co/', key: 'sb_secret_abc', fetchImpl });
+  const secret = createRestStore({ url: 'https://x.supabase.co/', key: serviceKey, fetchImpl });
   assert.equal(await secret.nextRunNumber('pl 1'), 5);
-  assert.equal(calls[0].init.headers.apikey, 'sb_secret_abc'); assert.equal(calls[0].init.headers.Authorization, undefined);
+  assert.equal(calls[0].init.headers.apikey, serviceKey); assert.equal(calls[0].init.headers.Authorization, undefined);
   assert.match(calls[0].url, /^https:\/\/x\.supabase\.co\/rest\/v1\/pipeline_runs\?pipeline_id=eq\.pl%201&/);
   await secret.createRelease({ version: '1.0.1' });
   assert.match(calls[1].url, /releases\?on_conflict=project_id,version$/); assert.match(calls[1].init.headers.Prefer, /ignore-duplicates/);
   const jwt = 'h.' + Buffer.from('{"role":"service_role"}').toString('base64url') + '.s';
   const legacy = createRestStore({ url: 'https://x.supabase.co', key: jwt, fetchImpl });
   await legacy.listProjects(); assert.equal(calls[2].init.headers.Authorization, 'Bearer ' + jwt);
-  assert.throws(() => createRestStore({ url: 'https://x.supabase.co', key: 'sb_publishable_abc', fetchImpl }), /PUBLISHABLE/);
-  const failing = createRestStore({ url: 'https://x.supabase.co', key: 'sb_secret_abc', fetchImpl: async () => ({ ok: false, status: 404, text: async () => 'relation does not exist' }) });
+  assert.throws(() => createRestStore({ url: 'https://x.supabase.co', key: 'sb_publishable_abc', fetchImpl }), /publishable/i);
+  const failing = createRestStore({ url: 'https://x.supabase.co', key: serviceKey, fetchImpl: async () => ({ ok: false, status: 404, text: async () => 'relation does not exist' }) });
   await assert.rejects(failing.listProjects(), /HTTP 404/);
 });
 test('loadEnv reads KEY=VALUE lines, strips quotes, keeps real environment first', () => {

@@ -1,0 +1,14 @@
+{
+  "name": "neuroforge-devops-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side CI/CD sync, Run/Deploy/Rollback processor, Blue-Green controller, and Prometheus metrics exporter for NeuroForge Nexus",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,37 @@
+# Jenkins + SonarQube for Milestone 3 (local, on top of the Kafka stack in docker-compose.yml).
+# Needs roughly 6-8 GB of RAM free for Docker. Start with:  docker compose -f docker-compose.cicd.yml up -d
+name: neuroforge-cicd
+services:
+  jenkins:
+    build: ./jenkins          # custom image: adds Node.js 20, the Docker CLI and the SonarScanner (see jenkins/Dockerfile)
+    image: neuroforge-jenkins:lts
+    container_name: nexus-jenkins
+    ports:
+      - "8082:8080"   # UI: http://localhost:8082  (5173 app, 8080 Kafka UI, 8081 staging, 29092 Kafka, 9000 SonarQube)
+      - "50000:50000"
+    volumes:
+      - jenkins-data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock   # lets Jenkins run `docker build` / `docker compose` on the host engine
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=true
+    user: root   # required to use the mounted docker.sock; fine for a local learning/demo setup
+    restart: unless-stopped
+
+  sonarqube:
+    image: sonarqube:community
+    container_name: nexus-sonarqube
+    ports:
+      - "9000:9000"   # UI: http://localhost:9000 (admin / admin on first login)
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    restart: unless-stopped
+
+volumes:
+  jenkins-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:

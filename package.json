@@ -1,18 +1,19 @@
 {
   "name": "neuroforge-nexus",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
   "type": "module",
+  "description": "NeuroForge Nexus — Enterprise Software Lifecycle and DevOps Management System",
   "scripts": {
-    "config": "node scripts/gen-config.js",
-    "start": "node scripts/gen-config.js && npx --yes serve -l 5173 .",
-    "dev": "node scripts/gen-config.js && npx --yes serve -l 5173 .",
     "build": "node scripts/build.js",
-    "test": "node --test",
+    "test": "node --test test/*.test.js devops-service/test/*.test.js",
+    "lint": "node --check src/main.js && node --check src/supabase.js && node --check src/monitoring.js && node --check scripts/build.js",
+    "dev": "npx --yes serve dist -l 5173",
     "deploy:staging": "node scripts/deploy-staging.js",
-    "pipeline": "node scripts/run-pipeline.js"
+    "devops:start": "npm --prefix devops-service start",
+    "devops:test": "npm --prefix devops-service test"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

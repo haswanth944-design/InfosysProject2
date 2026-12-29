@@ -1,0 +1,83 @@
+{
+  "title": "NeuroForge Nexus — Milestone 4 Monitoring",
+  "uid": "neuroforge-m4",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Service Health (neuroforge_up)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "neuroforge_up", "legendFormat": "{{service}}" }],
+      "fieldConfig": { "defaults": { "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }] } }
+    },
+    {
+      "id": 2,
+      "title": "Uptime (seconds)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "neuroforge_uptime_seconds", "legendFormat": "{{service}}" }]
+    },
+    {
+      "id": 3,
+      "title": "Active Blue-Green Slot",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "neuroforge_active_slot", "legendFormat": "{{slot}}" }]
+    },
+    {
+      "id": 4,
+      "title": "Average Latency (ms)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "neuroforge_http_request_duration_ms_avg", "legendFormat": "avg ms" }]
+    },
+    {
+      "id": 5,
+      "title": "CPU Utilization (%)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [{ "expr": "neuroforge_cpu_percent", "legendFormat": "CPU %" }]
+    },
+    {
+      "id": 6,
+      "title": "Memory Utilization (RSS & Heap)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "neuroforge_memory_rss_bytes", "legendFormat": "RSS bytes" },
+        { "expr": "neuroforge_memory_heap_used_bytes", "legendFormat": "Heap used bytes" }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Request Latency Trend (ms)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [{ "expr": "neuroforge_http_request_duration_ms_avg", "legendFormat": "avg latency ms" }]
+    },
+    {
+      "id": 8,
+      "title": "Error & Sync Error Trends",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "rate(neuroforge_http_errors_total[5m])", "legendFormat": "HTTP errors/s" },
+        { "expr": "rate(neuroforge_cicd_sync_errors_total[5m])", "legendFormat": "Sync errors/s" }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Deployments & Rollbacks",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 20 },
+      "targets": [
+        { "expr": "neuroforge_deployments_total", "legendFormat": "deployments ({{result}})" },
+        { "expr": "neuroforge_rollbacks_total", "legendFormat": "rollbacks" }
+      ]
+    }
+  ]
+}

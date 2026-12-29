@@ -1,17 +1,24 @@
-// Pure helpers (no dependencies) so they can be unit tested.
-export const cleanValue = v => String(v ?? '').trim().replace(/^['"]|['"]$/g, '').trim();
+// Server-side validation helpers for environment values and Supabase service keys.
 
-// Returns a human-readable problem if the key cannot be the server-side secret key, otherwise null.
+export function cleanValue(value) {
+  let s = String(value ?? '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 export function keyProblem(key) {
-  if (key.startsWith('sb_publishable_'))
-    return 'this is the PUBLISHABLE key (the one used by the browser app). Use the secret key (sb_secret_...) or the legacy service_role key from Supabase -> Project Settings -> API Keys.';
-  const parts = key.split('.');
-  if (parts.length === 3) {
-    try {
-      const role = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')).role;
-      if (role && role !== 'service_role')
-        return `this key has the role "${role}", not "service_role". Use the service_role (or sb_secret_...) key, not the anon key.`;
-    } catch { /* not a decodable JWT: let Supabase decide */ }
+  const k = cleanValue(key);
+  if (!k) return 'missing (set SUPABASE_SERVICE_ROLE_KEY in .env or environment)';
+  if (k.startsWith('sb_publishable_')) {
+    return 'publishable/anon key provided; a server-side service role key is required';
+  }
+  if (/^(your|replace|changeme|example)/i.test(k) || k.includes('<')) {
+    return 'placeholder value detected; supply a real service role key';
+  }
+  if (k.length < 20) {
+    return 'key looks too short to be a valid Supabase service role key';
   }
   return null;
 }
